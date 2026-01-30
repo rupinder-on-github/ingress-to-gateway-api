@@ -1,0 +1,35 @@
+# Test environment specific values for Envoy Gateway
+
+global:
+  environment: test
+  domain: finfis.com
+
+# Lower replicas for testing
+envoyGateway:
+  deployment:
+    replicas: 1
+
+envoyProxy:
+  replicas: 1
+
+# Specific NodePorts for testing environment
+service:
+  ports:
+    http:
+      nodePort: 32080
+    https:
+      nodePort: 32443
+
+# Higher sampling for testing
+opentelemetry:
+  samplingRate: 100  # 100% sampling
+
+# Test hostnames
+applications:
+  dashboard:
+    enabled: true
+    hostname: dashboard-envoy-test.finfis.com
+  
+  merchantfraud:
+    enabled: true
+    hostname: merchantfraud-envoy-test.finfis.com

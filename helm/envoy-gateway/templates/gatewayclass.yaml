@@ -1,0 +1,24 @@
+{{- if .Values.gateway.create }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ .Values.gateway.gatewayClassName }}
+  labels:
+    {{- include "envoy-gateway.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  controllerName: gateway.envoyproxy.io/gatewayclass-controller
+  
+  {{- if or .Values.envoyProxy.bootstrap .Values.envoyProxy.telemetry }}
+  parametersRef:
+    group: gateway.envoyproxy.io
+    kind: EnvoyProxy
+    name: envoy-proxy-config
+    namespace: {{ .Release.Namespace }}
+  {{- end }}
+  
+  description: Envoy Gateway implementation for production workloads on AWS EKS with IPv6 support
+{{- end }}

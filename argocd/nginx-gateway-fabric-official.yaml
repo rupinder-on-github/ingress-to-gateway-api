@@ -1,0 +1,55 @@
+# ArgoCD Application for official NGINX Gateway Fabric Helm chart
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: nginx-gateway-fabric
+  namespace: argocd
+  labels:
+    app: nginx-gateway-fabric
+    tier: infrastructure
+spec:
+  project: default
+  
+  source:
+    # Official NGINX Gateway Fabric Helm chart
+    chart: nginx-gateway-fabric
+    repoURL: oci://ghcr.io/nginxinc/charts
+    targetRevision: 1.5.0
+    
+    helm:
+      releaseName: nginx-gateway-fabric
+      
+      # Use your custom values file from Git
+      valueFiles:
+      - $values/helm/nginx-gateway-fabric-values/values-prod.yaml
+  
+  # Additional source for values files from Git
+  sources:
+  - repoURL: https://github.com/your-org/gateWayAPI.git
+    targetRevision: main
+    ref: values
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: nginx-gateway
+  
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  ignoreDifferences:
+  - group: ""
+    kind: Service
+    jsonPointers:
+    - /spec/clusterIP
+    - /spec/clusterIPs

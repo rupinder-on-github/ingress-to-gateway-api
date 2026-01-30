@@ -1,0 +1,21 @@
+apiVersion: v2
+name: application-routes
+description: Gateway API routes for applications (Dashboard, Merchant Fraud)
+type: application
+version: 1.0.0
+appVersion: "1.0"
+
+# This chart contains only Gateway and HTTPRoute resources
+# It depends on NGINX Gateway Fabric being installed separately
+
+keywords:
+  - gateway-api
+  - httproute
+  - applications
+
+maintainers:
+  - name: Platform Team
+    email: platform@finfis.com
+
+annotations:
+  category: Networking

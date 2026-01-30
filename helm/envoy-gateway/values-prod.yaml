@@ -1,0 +1,48 @@
+# Production environment specific values for Envoy Gateway
+
+global:
+  environment: prod
+  domain: finfis.com
+
+# Higher availability for production
+envoyGateway:
+  deployment:
+    replicas: 3
+
+envoyProxy:
+  replicas: 3
+  
+  resources:
+    limits:
+      cpu: 4000m
+      memory: 4Gi
+    requests:
+      cpu: 2000m
+      memory: 2Gi
+
+# Production NodePorts (different from test)
+service:
+  ports:
+    http:
+      nodePort: 31080
+    https:
+      nodePort: 31443
+
+# Lower sampling for production (cost optimization)
+opentelemetry:
+  samplingRate: 10  # 10% sampling
+
+# Production hostnames
+applications:
+  dashboard:
+    enabled: true
+    hostname: dashboard.finfis.com
+  
+  merchantfraud:
+    enabled: true
+    hostname: merchantfraud-fesp-uk.finfis.com
+
+# Stricter pod disruption budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2

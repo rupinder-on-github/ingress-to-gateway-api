@@ -1,0 +1,366 @@
+# Envoy Gateway Configuration for AWS EKS IPv6
+# Optimized for NodePort + TargetGroupBinding setup
+
+# Global configuration
+global:
+  clusterName: your-eks-cluster
+  region: us-east-1
+  environment: test
+  domain: finfis.com
+  
+  # IPv6 configuration
+  ipv6:
+    enabled: true
+    dualStack: true
+
+# Envoy Gateway controller configuration
+envoyGateway:
+  enabled: true
+  
+  # Controller deployment
+  deployment:
+    replicas: 2
+    
+    envoyGateway:
+      image:
+        repository: docker.io/envoyproxy/gateway
+        tag: v1.2.0
+      
+      resources:
+        limits:
+          cpu: 1000m
+          memory: 1Gi
+        requests:
+          cpu: 500m
+          memory: 512Mi
+      
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+          - ALL
+    
+    pod:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: envoy-gateway
+              topologyKey: kubernetes.io/hostname
+      
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: envoy-gateway
+
+  # Provider configuration
+  provider:
+    type: Kubernetes
+
+# Gateway configuration
+gateway:
+  # Create default Gateway resource
+  create: true
+  name: envoy-gateway
+  gatewayClassName: envoy-gateway
+  
+  # Listeners
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: All
+    
+    - name: https
+      protocol: HTTPS
+      port: 443
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+        - name: wildcard-tls-cert
+          namespace: default
+
+# Service configuration (NodePort for TargetGroupBinding)
+service:
+  type: NodePort
+  
+  # Specify NodePorts to avoid conflicts with NGINX Ingress
+  ports:
+    http:
+      port: 80
+      targetPort: 8080
+      nodePort: 32080  # Different from NGINX
+    https:
+      port: 443
+      targetPort: 8443
+      nodePort: 32443  # Different from NGINX
+  
+  # IPv6 dual-stack configuration
+  ipFamilyPolicy: PreferDualStack
+  ipFamilies:
+  - IPv6
+  - IPv4
+  
+  # No LoadBalancer annotations needed for NodePort
+  annotations: {}
+
+# Envoy Proxy configuration
+envoyProxy:
+  # Number of proxy pods
+  replicas: 2
+  
+  # Resources for proxy pods
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+  
+  # Bootstrap configuration for large headers
+  bootstrap:
+    type: Merge
+    value: |
+      overload_manager:
+        buffer_factory_config:
+          minimum_account_to_track_power_of_two: 18  # 256KB buffers
+      
+      static_resources:
+        listeners:
+        - name: listener_0
+          per_connection_buffer_limit_bytes: 131072  # 128KB
+          http_connection_manager:
+            max_request_headers_kb: 128
+            common_http_protocol_options:
+              max_headers_count: 1000
+  
+  # Telemetry configuration
+  telemetry:
+    accessLog:
+      enabled: true
+      settings:
+      - format:
+          type: JSON
+          json:
+            "@timestamp": "%START_TIME%"
+            client_ip: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            method: "%REQ(:METHOD)%"
+            path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
+            protocol: "%PROTOCOL%"
+            response_code: "%RESPONSE_CODE%"
+            response_flags: "%RESPONSE_FLAGS%"
+            bytes_sent: "%BYTES_SENT%"
+            duration: "%DURATION%"
+            upstream_service: "%UPSTREAM_CLUSTER%"
+            user_agent: "%REQ(USER-AGENT)%"
+    
+    tracing:
+      enabled: true
+      provider:
+        type: OpenTelemetry
+        host: grafana-cloud-grafana-agent.monitoring.svc.cluster.local
+        port: 4317
+      samplingRate: 100  # 100% during testing
+
+# OpenTelemetry configuration
+opentelemetry:
+  enabled: true
+  collectorEndpoint: grafana-cloud-grafana-agent.monitoring.svc.cluster.local:4317
+  serviceName: envoy-gateway
+  samplingRate: 100  # Reduce to 0.1 (10%) in production
+
+# Client traffic policies
+clientTraffic:
+  enabled: true
+  
+  # Connection settings
+  connection:
+    bufferLimit: 52428800  # 50MB
+    connectionIdleTimeout: 300s
+  
+  # HTTP settings
+  http1:
+    http10Enabled: true
+    preserveHeaderCase: true
+  
+  # Timeout settings
+  timeout:
+    http:
+      requestTimeout: 60s
+
+# Backend traffic policies
+backendTraffic:
+  enabled: true
+  
+  # Timeouts
+  timeout:
+    tcp:
+      connectTimeout: 10s
+    http:
+      requestTimeout: 60s
+  
+  # Connection settings
+  connection:
+    bufferLimit: 10485760  # 10MB
+
+# Security policies
+securityPolicies:
+  # CORS configuration
+  cors:
+    enabled: true
+    # Default CORS settings (can be overridden per route)
+    allowOrigins:
+    - type: Exact
+      value: "*"
+    allowMethods:
+    - GET
+    - POST
+    - PUT
+    - DELETE
+    - OPTIONS
+    allowHeaders:
+    - Authorization
+    - Content-Type
+    exposeHeaders:
+    - "*"
+    maxAge: 3600
+
+# Monitoring
+monitoring:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+    labels:
+      prometheus: kube-prometheus
+
+# Applications to deploy HTTPRoutes for
+applications:
+  # Kubernetes Dashboard
+  dashboard:
+    enabled: true
+    namespace: dashboard
+    # Use different hostname for testing
+    hostname: dashboard-envoy-test.finfis.com
+    
+    service:
+      name: k8s-dashboard-kubernetes-dashboard-wpq
+      port: 443
+      protocol: HTTPS
+    
+    paths:
+      - path: /dashboard
+        pathType: PathPrefix
+        rewriteTarget: /
+    
+    backendTLS:
+      enabled: true
+      verify: false
+  
+  # Merchant Fraud Services
+  merchantfraud:
+    enabled: true
+    namespace: featurespace-micro
+    # Use different hostname for testing
+    hostname: merchantfraud-envoy-test.finfis.com
+    
+    services:
+      - name: merchantfraud-boarding-service
+        port: 8080
+        paths:
+          - path: /api/boarding
+            pathType: PathPrefix
+        cors:
+          enabled: true
+          allowOrigin: "https://merchantfraud-fesp-uk.finfis.com"
+          allowMethods: "GET, POST, PUT, DELETE, OPTIONS"
+          allowHeaders: "Authorization, Content-Type"
+          maxAge: 3600
+      
+      - name: merchantfraud-enrollment-portal
+        port: 8080
+        paths:
+          - path: /enrollment
+            pathType: PathPrefix
+        cors:
+          enabled: true
+          allowOrigin: "*"
+      
+      - name: merchantfraud-ravelin-apikey-mgmt-service
+        port: 8080
+        paths:
+          - path: /api/apikey
+            pathType: PathPrefix
+        cors:
+          enabled: true
+          allowOrigin: "https://merchantfraud-fesp-uk.finfis.com"
+          allowMethods: "GET, POST, PUT, DELETE, OPTIONS"
+          allowHeaders: "Authorization, Content-Type"
+          maxAge: 3600
+
+# RBAC
+rbac:
+  create: true
+
+# Service account
+serviceAccount:
+  create: true
+  annotations: {}
+  name: envoy-gateway
+
+# Pod disruption budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Network policies
+networkPolicy:
+  enabled: true
+  policyTypes:
+    - Ingress
+    - Egress
+  
+  ingress:
+  - from:
+    - namespaceSelector: {}
+    ports:
+    - protocol: TCP
+      port: 8080
+    - protocol: TCP
+      port: 8443
+  
+  egress:
+  - to:
+    - namespaceSelector: {}
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: monitoring
+    ports:
+    - protocol: TCP
+      port: 4317
+
+# Common labels
+commonLabels:
+  app.kubernetes.io/managed-by: helm
+  app.kubernetes.io/part-of: gateway-api
+
+# Common annotations
+commonAnnotations:
+  managed-by: argocd
+  team: platform

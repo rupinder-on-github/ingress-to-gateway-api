@@ -1,0 +1,77 @@
+{{- if or .Values.envoyProxy.bootstrap .Values.envoyProxy.telemetry }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: envoy-proxy-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "envoy-gateway.labels" . | nindent 4 }}
+spec:
+  {{- if .Values.envoyProxy.bootstrap }}
+  # Bootstrap configuration for large headers and custom settings
+  bootstrap:
+    type: {{ .Values.envoyProxy.bootstrap.type | default "Merge" }}
+    value: {{ .Values.envoyProxy.bootstrap.value | toYaml | nindent 6 }}
+  {{- end }}
+  
+  {{- if .Values.envoyProxy.telemetry }}
+  # Telemetry configuration
+  telemetry:
+    {{- if .Values.envoyProxy.telemetry.accessLog }}
+    accessLog:
+      settings:
+      {{- range .Values.envoyProxy.telemetry.accessLog.settings }}
+      - format:
+          type: {{ .format.type }}
+          {{- if eq .format.type "JSON" }}
+          json:
+            {{- toYaml .format.json | nindent 12 }}
+          {{- end }}
+      {{- end }}
+    {{- end }}
+    
+    {{- if .Values.envoyProxy.telemetry.tracing }}
+    {{- if .Values.envoyProxy.telemetry.tracing.enabled }}
+    tracing:
+      provider:
+        type: {{ .Values.envoyProxy.telemetry.tracing.provider.type }}
+        host: {{ .Values.envoyProxy.telemetry.tracing.provider.host }}
+        port: {{ .Values.envoyProxy.telemetry.tracing.provider.port }}
+      samplingRate: {{ .Values.envoyProxy.telemetry.tracing.samplingRate }}
+    {{- end }}
+    {{- end }}
+  {{- end }}
+  
+  # Provider-specific configuration
+  provider:
+    type: Kubernetes
+    kubernetes:
+      # Service configuration (NodePort for TargetGroupBinding)
+      envoyService:
+        type: {{ .Values.service.type }}
+        {{- if .Values.service.annotations }}
+        annotations:
+          {{- toYaml .Values.service.annotations | nindent 10 }}
+        {{- end }}
+      
+      # Deployment configuration
+      envoyDeployment:
+        replicas: {{ .Values.envoyProxy.replicas | default 2 }}
+        
+        pod:
+          {{- if .Values.envoyProxy.affinity }}
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  labelSelector:
+                    matchLabels:
+                      gateway.envoyproxy.io/owning-gateway-name: {{ include "envoy-gateway.gatewayName" . }}
+                  topologyKey: kubernetes.io/hostname
+          {{- end }}
+        
+        container:
+          resources:
+            {{- toYaml .Values.envoyProxy.resources | nindent 12 }}
+{{- end }}

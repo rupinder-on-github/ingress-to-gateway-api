@@ -1,0 +1,97 @@
+# ArgoCD Application for Envoy Gateway Controller
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-gateway-controller
+  namespace: argocd
+  labels:
+    app: envoy-gateway
+    tier: infrastructure
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  
+  source:
+    # Using local Helm chart from Git repository
+    repoURL: https://github.com/your-org/gateWayAPI.git
+    targetRevision: main
+    path: helm/envoy-gateway
+    
+    helm:
+      releaseName: envoy-gateway
+      
+      # Use environment-specific values
+      valueFiles:
+      - values.yaml
+      - values-test.yaml
+      
+      # Override values
+      parameters:
+      - name: global.environment
+        value: "test"
+      - name: global.clusterName
+        value: "your-eks-cluster"
+      - name: service.type
+        value: "NodePort"
+      - name: service.ports.http.nodePort
+        value: "32080"
+      - name: service.ports.https.nodePort
+        value: "32443"
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  
+  syncPolicy:
+    automated:
+      prune: false  # Manual during testing phase
+      selfHeal: true
+      allowEmpty: false
+    
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  # Health assessment
+  health:
+    ignoreDifferences:
+    - group: ""
+      kind: Service
+      jsonPointers:
+      - /spec/clusterIP
+      - /spec/clusterIPs
+      - /status/loadBalancer
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      jsonPointers:
+      - /status
+  
+  # Ignore differences for dynamic fields
+  ignoreDifferences:
+  - group: ""
+    kind: Service
+    jsonPointers:
+    - /spec/clusterIP
+    - /spec/clusterIPs
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    jsonPointers:
+    - /status/addresses
+    - /status/conditions
+  
+  revisionHistoryLimit: 10

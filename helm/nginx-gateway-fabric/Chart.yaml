@@ -1,0 +1,27 @@
+apiVersion: v2
+name: nginx-gateway-fabric
+description: NGINX Gateway Fabric deployment with Gateway API for EKS IPv6
+type: application
+version: 1.0.0
+appVersion: "1.5.0"
+
+dependencies:
+  - name: nginx-gateway-fabric
+    version: 1.5.0
+    repository: oci://ghcr.io/nginxinc/charts
+    condition: nginxGatewayFabric.enabled
+
+keywords:
+  - gateway-api
+  - nginx
+  - eks
+  - ipv6
+  - kubernetes
+
+maintainers:
+  - name: Platform Team
+    email: platform@finfis.com
+
+annotations:
+  category: Networking
+  licenses: Apache-2.0

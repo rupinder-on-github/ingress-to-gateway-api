@@ -1,0 +1,434 @@
+# Default values for NGINX Gateway Fabric on AWS EKS with IPv6
+# This values file is designed for production use
+
+# Global configuration
+global:
+  # Cluster configuration
+  clusterName: your-eks-cluster
+  region: us-east-1
+  environment: prod
+  domain: finfis.com
+  
+  # IPv6 configuration
+  ipv6:
+    enabled: true
+    dualStack: true  # Support both IPv4 and IPv6
+
+# NGINX Gateway Fabric controller configuration
+nginxGatewayFabric:
+  enabled: true
+  
+  # Image configuration
+  image:
+    repository: ghcr.io/nginxinc/nginx-gateway-fabric
+    tag: "1.5.0"
+    pullPolicy: IfNotPresent
+  
+  # NGINX image
+  nginxImage:
+    repository: ghcr.io/nginxinc/nginx-gateway-fabric/nginx
+    tag: "1.5.0"
+    pullPolicy: IfNotPresent
+  
+  # High availability
+  replicaCount: 2
+  
+  # Service configuration
+  service:
+    type: LoadBalancer
+    annotations:
+      # AWS NLB configuration for IPv6
+      service.beta.kubernetes.io/aws-load-balancer-type: "external"
+      service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
+      service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+      service.beta.kubernetes.io/aws-load-balancer-ip-address-type: "dualstack"
+      service.beta.kubernetes.io/aws-load-balancer-backend-protocol: "tcp"
+      service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+      # TargetGroup binding for direct pod connection
+      service.beta.kubernetes.io/aws-load-balancer-target-group-attributes: "deregistration_delay.timeout_seconds=30,preserve_client_ip.enabled=true"
+      # Health check configuration
+      service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol: "HTTP"
+      service.beta.kubernetes.io/aws-load-balancer-healthcheck-path: "/health/ready"
+      service.beta.kubernetes.io/aws-load-balancer-healthcheck-interval: "30"
+      service.beta.kubernetes.io/aws-load-balancer-healthcheck-timeout: "10"
+      service.beta.kubernetes.io/aws-load-balancer-healthcheck-healthy-threshold: "2"
+      service.beta.kubernetes.io/aws-load-balancer-healthcheck-unhealthy-threshold: "3"
+    
+    ports:
+      http: 80
+      https: 443
+    
+    # Enable IPv6
+    ipFamilies:
+      - IPv6
+      - IPv4
+    ipFamilyPolicy: PreferDualStack
+  
+  # Resource limits
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+  
+  # NGINX proxy resources
+  nginxResources:
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+  
+  # Autoscaling
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  
+  # Pod disruption budget
+  podDisruptionBudget:
+    enabled: true
+    maxUnavailable: 1
+  
+  # Affinity for high availability
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: nginx-gateway-fabric
+          topologyKey: kubernetes.io/hostname
+      - weight: 50
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: nginx-gateway-fabric
+          topologyKey: topology.kubernetes.io/zone
+  
+  # Tolerations for dedicated nodes (if applicable)
+  tolerations: []
+  
+  # Node selector
+  nodeSelector: {}
+  
+  # Security context
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 101
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+      add:
+      - NET_BIND_SERVICE
+  
+  # Service account
+  serviceAccount:
+    create: true
+    annotations: {}
+    name: nginx-gateway
+
+# Gateway API configuration
+gatewayAPI:
+  # Install Gateway API CRDs
+  installCRDs: true
+  version: v1.2.0
+
+# Gateway configuration
+gateway:
+  # Create default Gateway resource
+  create: true
+  name: nginx-gateway
+  gatewayClassName: nginx
+  
+  # Listeners configuration
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: All
+    
+    - name: https
+      protocol: HTTPS
+      port: 443
+      allowedRoutes:
+        namespaces:
+          from: All
+      tls:
+        mode: Terminate
+        certificateRefs:
+        - name: wildcard-tls-cert
+          namespace: default
+  
+  # Infrastructure configuration
+  infrastructure:
+    annotations:
+      # These annotations are applied to the Gateway's Service
+      service.beta.kubernetes.io/aws-load-balancer-type: "external"
+      service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
+
+# NGINX-specific configuration
+nginx:
+  # Custom configuration via NginxGateway resource
+  config:
+    # Buffer size configuration for large headers
+    # Note: These are implementation-specific extensions
+    httpSnippets: |
+      client_header_buffer_size 4k;
+      large_client_header_buffers 8 128k;
+      client_max_body_size 50m;
+    
+    # Server snippets
+    serverSnippets: |
+      proxy_buffer_size 128k;
+      proxy_buffers 8 128k;
+      proxy_busy_buffers_size 256k;
+    
+    # Logging
+    logging:
+      level: info
+      format: json
+
+# OpenTelemetry configuration
+opentelemetry:
+  enabled: true
+  
+  # OTEL collector endpoint (Grafana Cloud agent)
+  collectorEndpoint: grafana-cloud-grafana-agent.monitoring.svc.cluster.local:4317
+  
+  # Service name for traces
+  serviceName: nginx-gateway
+  
+  # Sampling rate (0.0 to 1.0)
+  samplingRate: 1.0
+  
+  # Additional span attributes
+  spanAttributes:
+    cluster: "{{ .Values.global.clusterName }}"
+    environment: "{{ .Values.global.environment }}"
+    ingress_type: "gateway-api"
+  
+  # Trace context propagation
+  propagation:
+    - tracecontext
+    - baggage
+    - b3
+
+# Monitoring configuration
+monitoring:
+  enabled: true
+  
+  # Prometheus ServiceMonitor
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    scrapeTimeout: 10s
+    labels:
+      prometheus: kube-prometheus
+  
+  # Grafana dashboards
+  grafanaDashboard:
+    enabled: true
+    namespace: monitoring
+  
+  # Metrics configuration
+  metrics:
+    enabled: true
+    port: 9113
+
+# TLS/Certificate configuration
+tls:
+  # Default TLS certificate
+  defaultCertificate:
+    enabled: true
+    # Reference to existing secret or create from cert-manager
+    existingSecret: wildcard-tls-cert
+    # If using cert-manager
+    certManager:
+      enabled: false
+      issuerRef:
+        name: letsencrypt-prod
+        kind: ClusterIssuer
+
+# Application-specific HTTPRoutes
+# These will be created as separate resources
+applications:
+  # Kubernetes Dashboard
+  dashboard:
+    enabled: true
+    namespace: dashboard
+    hostname: dashboard.finfis.com
+    
+    service:
+      name: k8s-dashboard-kubernetes-dashboard-wpq
+      port: 443
+      protocol: HTTPS
+    
+    paths:
+      - path: /dashboard
+        pathType: PathPrefix
+        rewriteTarget: /
+    
+    tls:
+      enabled: true
+      # For SSL passthrough, use TLSRoute instead
+      passthrough: false
+    
+    # Backend TLS verification
+    backendTLS:
+      enabled: true
+      verify: false  # Set to true if backend has valid cert
+  
+  # Merchant Fraud Services
+  merchantfraud:
+    enabled: true
+    namespace: featurespace-micro
+    hostname: merchantfraud-fesp-uk.finfis.com
+    
+    services:
+      - name: merchantfraud-boarding-service
+        port: 8080
+        paths:
+          - path: /api/boarding
+            pathType: PathPrefix
+        cors:
+          enabled: true
+          allowOrigin: "https://merchantfraud-fesp-uk.finfis.com"
+          allowMethods: "GET, POST, PUT, DELETE, OPTIONS"
+          allowHeaders: "Authorization, Content-Type"
+          maxAge: 3600
+      
+      - name: merchantfraud-enrollment-portal
+        port: 8080
+        paths:
+          - path: /enrollment
+            pathType: PathPrefix
+        cors:
+          enabled: true
+          allowOrigin: "*"
+          allowMethods: "GET, POST, PUT, DELETE, OPTIONS"
+          allowHeaders: "Authorization, Content-Type"
+          maxAge: 3600
+      
+      - name: merchantfraud-ravelin-apikey-mgmt-service
+        port: 8080
+        paths:
+          - path: /api/apikey
+            pathType: PathPrefix
+        cors:
+          enabled: true
+          allowOrigin: "https://merchantfraud-fesp-uk.finfis.com"
+          allowMethods: "GET, POST, PUT, DELETE, OPTIONS"
+          allowHeaders: "Authorization, Content-Type"
+          maxAge: 3600
+
+# Migration configuration
+migration:
+  # Run in parallel with existing NGINX Ingress
+  parallelMode: true
+  
+  # Create equivalent resources with -gwapi suffix
+  resourceSuffix: "-gwapi"
+  
+  # Validation mode (dry-run, validate, active)
+  mode: validate
+
+# ArgoCD integration
+argocd:
+  enabled: true
+  
+  # Sync policy
+  syncPolicy:
+    automated:
+      prune: false  # Manual during migration
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+  
+  # Health assessment
+  health:
+    enabled: true
+  
+  # Ignore differences for dynamic fields
+  ignoreDifferences:
+    - group: ""
+      kind: Service
+      jsonPointers:
+      - /spec/clusterIP
+      - /spec/clusterIPs
+
+# RBAC configuration
+rbac:
+  create: true
+  
+  # Additional rules if needed
+  extraRules: []
+
+# Security policies
+securityPolicies:
+  # Network policies
+  networkPolicy:
+    enabled: true
+    policyTypes:
+      - Ingress
+      - Egress
+    
+    # Allow ingress from NLB
+    ingress:
+      - from:
+        - namespaceSelector: {}
+        ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 443
+    
+    # Allow egress to backend services
+    egress:
+      - to:
+        - namespaceSelector: {}
+        ports:
+        - protocol: TCP
+          port: 8080
+        - protocol: TCP
+          port: 443
+      # Allow DNS
+      - to:
+        - namespaceSelector: {}
+        - podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+        ports:
+        - protocol: UDP
+          port: 53
+      # Allow OTEL collector
+      - to:
+        - namespaceSelector:
+            matchLabels:
+              name: monitoring
+        ports:
+        - protocol: TCP
+          port: 4317
+  
+  # Pod security standards
+  podSecurityStandard: restricted
+
+# Additional labels for all resources
+commonLabels:
+  app.kubernetes.io/managed-by: helm
+  app.kubernetes.io/part-of: gateway-api
+
+# Additional annotations for all resources
+commonAnnotations:
+  managed-by: argocd
+  team: platform

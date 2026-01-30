@@ -1,0 +1,101 @@
+{{- if .Values.nginx.config }}
+---
+# ClientSettingsPolicy for buffer size configuration
+# This handles the large header requirements
+apiVersion: gateway.nginx.org/v1alpha1
+kind: ClientSettingsPolicy
+metadata:
+  name: client-buffer-settings
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ include "nginx-gateway-fabric.gatewayName" . }}
+  
+  # Buffer configuration for large headers (user entitlements)
+  body:
+    maxSize: 50m
+    timeout: 60s
+  
+  keepAlive:
+    requests: 1000
+    time: 1h
+    timeout: 75s
+  
+  # Note: Header buffer sizes may require custom NGINX configuration
+  # via snippets or ConfigMap overlay
+{{- end }}
+
+{{- if .Values.monitoring.enabled }}
+---
+# ServiceMonitor for Prometheus metrics collection
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: nginx-gateway-fabric
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "nginx-gateway-fabric.selectorLabels" . | nindent 6 }}
+  
+  endpoints:
+  - port: metrics
+    interval: {{ .Values.monitoring.serviceMonitor.interval }}
+    scrapeTimeout: {{ .Values.monitoring.serviceMonitor.scrapeTimeout }}
+    path: /metrics
+    scheme: http
+    
+    # Relabeling for better metric organization
+    relabelings:
+    - sourceLabels: [__meta_kubernetes_pod_name]
+      targetLabel: pod
+    - sourceLabels: [__meta_kubernetes_namespace]
+      targetLabel: namespace
+    - sourceLabels: [__meta_kubernetes_pod_node_name]
+      targetLabel: node
+    
+    metricRelabelings:
+    - sourceLabels: [__name__]
+      regex: 'nginx_.*'
+      action: keep
+{{- end }}
+
+{{- if .Values.securityPolicies.networkPolicy.enabled }}
+---
+# NetworkPolicy for Gateway pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nginx-gateway-fabric
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "nginx-gateway-fabric.selectorLabels" . | nindent 6 }}
+  
+  policyTypes:
+  {{- range .Values.securityPolicies.networkPolicy.policyTypes }}
+  - {{ . }}
+  {{- end }}
+  
+  ingress:
+  {{- range .Values.securityPolicies.networkPolicy.ingress }}
+  - {{- toYaml . | nindent 4 }}
+  {{- end }}
+  
+  egress:
+  {{- range .Values.securityPolicies.networkPolicy.egress }}
+  - {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

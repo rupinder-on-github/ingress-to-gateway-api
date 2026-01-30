@@ -1,0 +1,67 @@
+# Production-specific values for NGINX Gateway Fabric
+
+global:
+  clusterName: prod-eks-cluster
+  region: us-east-1
+  environment: prod
+  domain: finfis.com
+
+nginxGatewayFabric:
+  replicaCount: 3  # Higher availability in prod
+  
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+  
+  nginxResources:
+    limits:
+      cpu: 4000m
+      memory: 4Gi
+    requests:
+      cpu: 2000m
+      memory: 2Gi
+  
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 20
+    targetCPUUtilizationPercentage: 60
+    targetMemoryUtilizationPercentage: 70
+
+# Production TLS configuration
+tls:
+  defaultCertificate:
+    enabled: true
+    existingSecret: wildcard-finfis-tls-prod
+
+# Production monitoring
+monitoring:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    scrapeTimeout: 10s
+
+opentelemetry:
+  enabled: true
+  samplingRate: 0.1  # Sample 10% in production for cost efficiency
+
+# Strict security in production
+securityPolicies:
+  networkPolicy:
+    enabled: true
+  podSecurityStandard: restricted
+
+# Production applications
+applications:
+  dashboard:
+    enabled: true
+    hostname: dashboard.finfis.com
+  
+  merchantfraud:
+    enabled: true
+    hostname: merchantfraud-fesp-uk.finfis.com

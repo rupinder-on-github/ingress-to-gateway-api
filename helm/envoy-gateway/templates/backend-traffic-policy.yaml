@@ -1,0 +1,39 @@
+{{- if .Values.backendTraffic.enabled }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: backend-traffic-settings
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "envoy-gateway.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ include "envoy-gateway.gatewayName" . }}
+  
+  {{- if .Values.backendTraffic.timeout }}
+  # Timeout settings
+  timeout:
+    {{- if .Values.backendTraffic.timeout.tcp }}
+    tcp:
+      {{- if .Values.backendTraffic.timeout.tcp.connectTimeout }}
+      connectTimeout: {{ .Values.backendTraffic.timeout.tcp.connectTimeout }}
+      {{- end }}
+    {{- end }}
+    {{- if .Values.backendTraffic.timeout.http }}
+    http:
+      {{- if .Values.backendTraffic.timeout.http.requestTimeout }}
+      requestTimeout: {{ .Values.backendTraffic.timeout.http.requestTimeout }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  
+  {{- if .Values.backendTraffic.connection }}
+  # Connection settings
+  connection:
+    {{- if .Values.backendTraffic.connection.bufferLimit }}
+    bufferLimit: {{ .Values.backendTraffic.connection.bufferLimit }}
+    {{- end }}
+  {{- end }}
+{{- end }}

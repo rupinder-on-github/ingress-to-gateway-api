@@ -1,0 +1,142 @@
+# TargetGroupBinding for Envoy Gateway
+# These connect Envoy Gateway pods to AWS NLB via TargetGroups
+# NOTE: Update targetGroupARN values with your actual ARNs
+
+---
+# TargetGroupBinding for HTTPS traffic
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: envoy-gateway-https-tgb
+  namespace: envoy-gateway-system
+  labels:
+    app: envoy-gateway
+    environment: test
+spec:
+  # Reference to Envoy Gateway Service
+  serviceRef:
+    name: envoy-envoy-gateway  # Created by Envoy Gateway Helm chart
+    port: 443
+  
+  # Target Group ARN (create this in AWS first)
+  # TODO: Replace with your actual Target Group ARN
+  targetGroupARN: arn:aws:elasticloadbalancing:us-east-1:YOUR_ACCOUNT_ID:targetgroup/envoy-gateway-https-test/XXXXX
+  
+  # Use IP mode (same as your NGINX Ingress setup)
+  targetType: ip
+  
+  # IPv6 dual-stack support
+  ipAddressType: dualstack
+  
+  # Networking configuration
+  networking:
+    ingress:
+    # Allow traffic from NLB security group to pods
+    - from:
+      - securityGroup:
+          groupID: sg-xxxxx  # TODO: Replace with your NLB security group ID
+      ports:
+      - protocol: TCP
+        port: 8443  # Envoy proxy listens on 8443 internally
+
+---
+# TargetGroupBinding for HTTP traffic (optional, for HTTP->HTTPS redirect)
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: envoy-gateway-http-tgb
+  namespace: envoy-gateway-system
+  labels:
+    app: envoy-gateway
+    environment: test
+spec:
+  serviceRef:
+    name: envoy-envoy-gateway
+    port: 80
+  
+  # Target Group ARN
+  # TODO: Replace with your actual Target Group ARN
+  targetGroupARN: arn:aws:elasticloadbalancing:us-east-1:YOUR_ACCOUNT_ID:targetgroup/envoy-gateway-http-test/YYYYY
+  
+  targetType: ip
+  ipAddressType: dualstack
+  
+  networking:
+    ingress:
+    - from:
+      - securityGroup:
+          groupID: sg-xxxxx  # TODO: Replace with your NLB security group ID
+      ports:
+      - protocol: TCP
+        port: 8080  # Envoy proxy listens on 8080 internally
+
+---
+# Instructions for creating Target Groups:
+#
+# Option 1: AWS CLI
+# ------------------
+# # Create HTTPS Target Group
+# aws elbv2 create-target-group \
+#   --name envoy-gateway-https-test \
+#   --protocol TCP \
+#   --port 32443 \
+#   --vpc-id vpc-xxxxx \
+#   --target-type ip \
+#   --ip-address-type dualstack \
+#   --health-check-enabled \
+#   --health-check-protocol HTTP \
+#   --health-check-path /ready \
+#   --health-check-port 19001 \
+#   --health-check-interval-seconds 30 \
+#   --healthy-threshold-count 2 \
+#   --unhealthy-threshold-count 3
+#
+# # Create HTTP Target Group
+# aws elbv2 create-target-group \
+#   --name envoy-gateway-http-test \
+#   --protocol TCP \
+#   --port 32080 \
+#   --vpc-id vpc-xxxxx \
+#   --target-type ip \
+#   --ip-address-type dualstack \
+#   --health-check-enabled \
+#   --health-check-protocol HTTP \
+#   --health-check-path /ready \
+#   --health-check-port 19001 \
+#   --health-check-interval-seconds 30 \
+#   --healthy-threshold-count 2 \
+#   --unhealthy-threshold-count 3
+#
+# Option 2: Terraform
+# -------------------
+# resource "aws_lb_target_group" "envoy_gateway_https" {
+#   name        = "envoy-gateway-https-test"
+#   port        = 32443
+#   protocol    = "TCP"
+#   vpc_id      = var.vpc_id
+#   target_type = "ip"
+#   ip_address_type = "dualstack"
+#   
+#   health_check {
+#     enabled             = true
+#     protocol            = "HTTP"
+#     path                = "/ready"
+#     port                = "19001"
+#     interval            = 30
+#     healthy_threshold   = 2
+#     unhealthy_threshold = 3
+#   }
+# }
+#
+# Option 3: Attach to existing NLB
+# ---------------------------------
+# # If you want to add Envoy as a weighted target alongside NGINX Ingress
+# aws elbv2 modify-listener \
+#   --listener-arn arn:aws:elasticloadbalancing:... \
+#   --default-actions \
+#     Type=forward,ForwardConfig='{
+#       "TargetGroups":[
+#         {"TargetGroupArn":"arn:...nginx-ingress...","Weight":90},
+#         {"TargetGroupArn":"arn:...envoy-gateway...","Weight":10}
+#       ]
+#     }'

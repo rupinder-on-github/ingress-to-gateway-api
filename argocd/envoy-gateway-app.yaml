@@ -1,0 +1,194 @@
+# ArgoCD Application for Envoy Gateway
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-gateway
+  namespace: argocd
+  labels:
+    app: envoy-gateway
+    tier: infrastructure
+    gateway-api: "true"
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  
+  source:
+    repoURL: https://github.com/your-org/gateWayAPI.git  # REPLACE with your repo
+    targetRevision: main
+    path: helm/envoy-gateway
+    
+    helm:
+      releaseName: envoy-gateway
+      
+      # Environment-specific values
+      valueFiles:
+      - values.yaml
+      - values-test.yaml  # Change to values-prod.yaml for production
+      
+      # Override values
+      parameters:
+      - name: global.environment
+        value: "test"
+      - name: global.clusterName
+        value: "your-eks-cluster"  # REPLACE
+      - name: global.region
+        value: "us-east-1"  # REPLACE
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: envoy-gateway-system
+  
+  syncPolicy:
+    automated:
+      prune: false  # Manual pruning during testing
+      selfHeal: true
+      allowEmpty: false
+    
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  # Sync waves for ordered deployment
+  syncWave:
+    - order: 0
+      resources:
+      - kind: GatewayClass
+    - order: 1
+      resources:
+      - kind: EnvoyProxy
+    - order: 2
+      resources:
+      - kind: Gateway
+    - order: 3
+      resources:
+      - kind: ClientTrafficPolicy
+      - kind: BackendTrafficPolicy
+    - order: 4
+      resources:
+      - kind: HTTPRoute
+      - kind: SecurityPolicy
+  
+  # Health assessment
+  health:
+    ignoreDifferences:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      jsonPointers:
+      - /status
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jsonPointers:
+      - /status
+  
+  # Ignore differences for dynamic fields
+  ignoreDifferences:
+  - group: ""
+    kind: Service
+    jsonPointers:
+    - /spec/clusterIP
+    - /spec/clusterIPs
+    - /status/loadBalancer
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas
+  
+  revisionHistoryLimit: 10
+
+---
+# ArgoCD Application for Envoy Gateway Routes (separate for easier management)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: envoy-gateway-routes
+  namespace: argocd
+  labels:
+    app: envoy-gateway-routes
+    tier: application
+    gateway-api: "true"
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: default
+  
+  source:
+    repoURL: https://github.com/your-org/gateWayAPI.git  # REPLACE
+    targetRevision: main
+    path: helm/envoy-gateway
+    
+    helm:
+      releaseName: envoy-gateway-routes
+      valueFiles:
+      - values.yaml
+      - values-test.yaml
+      
+      # Only deploy HTTPRoutes, not the controller
+      parameters:
+      - name: gateway.create
+        value: "false"
+      - name: envoyGateway.enabled
+        value: "false"
+      - name: applications.dashboard.enabled
+        value: "true"
+      - name: applications.merchantfraud.enabled
+        value: "true"
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+  
+  # This app depends on the main envoy-gateway app
+  syncOptions:
+  - CreateNamespace=true
+
+---
+# ArgoCD AppProject (optional, for better organization)
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: gateway-api
+  namespace: argocd
+spec:
+  description: Gateway API implementations (NGINX and Envoy)
+  
+  sourceRepos:
+  - 'https://github.com/your-org/gateWayAPI.git'
+  - 'https://gateway.envoyproxy.io/charts'
+  - 'https://helm.nginx.com/stable'
+  
+  destinations:
+  - namespace: '*'
+    server: https://kubernetes.default.svc
+  
+  clusterResourceWhitelist:
+  - group: 'gateway.networking.k8s.io'
+    kind: '*'
+  - group: 'gateway.envoyproxy.io'
+    kind: '*'
+  - group: 'gateway.nginx.org'
+    kind: '*'
+  - group: 'elbv2.k8s.aws'
+    kind: TargetGroupBinding
+  
+  namespaceResourceWhitelist:
+  - group: '*'
+    kind: '*'

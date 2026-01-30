@@ -1,0 +1,23 @@
+{{- if .Values.gateway.create }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: {{ .Values.gateway.gatewayClassName }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+  {{- with .Values.commonAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  controllerName: gateway.nginx.org/nginx-gateway-controller
+  
+  {{- if or .Values.nginx.config .Values.opentelemetry.enabled }}
+  parametersRef:
+    group: gateway.nginx.org
+    kind: NginxGateway
+    name: nginx-gateway-config
+  {{- end }}
+  
+  description: NGINX Gateway Fabric implementation for production workloads on AWS EKS with IPv6 support
+{{- end }}

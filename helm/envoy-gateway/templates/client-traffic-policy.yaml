@@ -1,0 +1,47 @@
+{{- if .Values.clientTraffic.enabled }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: client-traffic-settings
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "envoy-gateway.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ include "envoy-gateway.gatewayName" . }}
+  
+  {{- if .Values.clientTraffic.connection }}
+  # Connection settings
+  connection:
+    {{- if .Values.clientTraffic.connection.bufferLimit }}
+    bufferLimit: {{ .Values.clientTraffic.connection.bufferLimit }}
+    {{- end }}
+    {{- if .Values.clientTraffic.connection.connectionIdleTimeout }}
+    connectionIdleTimeout: {{ .Values.clientTraffic.connection.connectionIdleTimeout }}
+    {{- end }}
+  {{- end }}
+  
+  {{- if .Values.clientTraffic.http1 }}
+  # HTTP/1.1 settings
+  http1:
+    {{- if .Values.clientTraffic.http1.http10Enabled }}
+    http10: {}
+    {{- end }}
+    {{- if .Values.clientTraffic.http1.preserveHeaderCase }}
+    preserveHeaderCase: {{ .Values.clientTraffic.http1.preserveHeaderCase }}
+    {{- end }}
+  {{- end }}
+  
+  {{- if .Values.clientTraffic.timeout }}
+  # Timeout settings
+  timeout:
+    {{- if .Values.clientTraffic.timeout.http }}
+    http:
+      {{- if .Values.clientTraffic.timeout.http.requestTimeout }}
+      requestTimeout: {{ .Values.clientTraffic.timeout.http.requestTimeout }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}

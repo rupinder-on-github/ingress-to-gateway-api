@@ -1,0 +1,96 @@
+# ArgoCD Applications for Envoy Gateway HTTPRoutes
+# Separate applications for better organization and independent deployment
+
+---
+# Dashboard HTTPRoute
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dashboard-envoy-route
+  namespace: argocd
+  labels:
+    app: kubernetes-dashboard
+    gateway: envoy
+    tier: application
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  
+  source:
+    repoURL: https://github.com/your-org/gateWayAPI.git
+    targetRevision: main
+    path: helm/envoy-gateway
+    
+    helm:
+      releaseName: dashboard-envoy-route
+      valueFiles:
+      - values.yaml
+      - values-test.yaml
+      
+      parameters:
+      - name: applications.dashboard.enabled
+        value: "true"
+      - name: applications.merchantfraud.enabled
+        value: "false"
+      - name: gateway.create
+        value: "false"  # Don't recreate Gateway
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dashboard
+  
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+
+---
+# Merchant Fraud HTTPRoutes
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: merchantfraud-envoy-routes
+  namespace: argocd
+  labels:
+    app: merchantfraud
+    gateway: envoy
+    tier: application
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  
+  source:
+    repoURL: https://github.com/your-org/gateWayAPI.git
+    targetRevision: main
+    path: helm/envoy-gateway
+    
+    helm:
+      releaseName: merchantfraud-envoy-routes
+      valueFiles:
+      - values.yaml
+      - values-test.yaml
+      
+      parameters:
+      - name: applications.dashboard.enabled
+        value: "false"
+      - name: applications.merchantfraud.enabled
+        value: "true"
+      - name: gateway.create
+        value: "false"  # Don't recreate Gateway
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: featurespace-micro
+  
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true

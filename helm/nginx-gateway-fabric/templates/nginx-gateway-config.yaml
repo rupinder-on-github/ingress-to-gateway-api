@@ -1,0 +1,54 @@
+{{- if or .Values.nginx.config .Values.opentelemetry.enabled }}
+apiVersion: gateway.nginx.org/v1alpha1
+kind: NginxGateway
+metadata:
+  name: nginx-gateway-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+spec:
+  {{- if .Values.nginx.config.logging }}
+  logging:
+    level: {{ .Values.nginx.config.logging.level | default "info" }}
+  {{- end }}
+  
+  {{- if .Values.opentelemetry.enabled }}
+  observability:
+    tracing:
+      strategy: otlp
+      ratio: {{ .Values.opentelemetry.samplingRate | int }}
+      context: {{ .Values.opentelemetry.propagation | join "," }}
+      spanName: "$request_method $request_uri"
+      spanAttributes:
+      {{- range $key, $value := .Values.opentelemetry.spanAttributes }}
+        - key: {{ $key }}
+          value: {{ $value | quote }}
+      {{- end }}
+  {{- end }}
+---
+{{- if .Values.opentelemetry.enabled }}
+apiVersion: gateway.nginx.org/v1alpha1
+kind: ObservabilityPolicy
+metadata:
+  name: otel-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ include "nginx-gateway-fabric.gatewayName" . }}
+  
+  tracing:
+    strategy: otlp
+    ratio: {{ .Values.opentelemetry.samplingRate | int }}
+    context: {{ .Values.opentelemetry.propagation | join "," }}
+    
+    spanAttributes:
+    {{- range $key, $value := .Values.opentelemetry.spanAttributes }}
+    - key: {{ $key }}
+      value: {{ $value | quote }}
+    {{- end }}
+{{- end }}
+{{- end }}

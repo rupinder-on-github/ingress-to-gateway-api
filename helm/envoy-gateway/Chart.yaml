@@ -1,0 +1,28 @@
+apiVersion: v2
+name: envoy-gateway
+description: Envoy Gateway deployment for AWS EKS IPv6 with NodePort + TargetGroupBinding
+type: application
+version: 1.0.0
+appVersion: "1.2.0"
+
+dependencies:
+  - name: gateway-helm
+    version: 1.2.0
+    repository: https://gateway.envoyproxy.io/charts
+    alias: envoyGateway
+    condition: envoyGateway.enabled
+
+keywords:
+  - gateway-api
+  - envoy
+  - eks
+  - ipv6
+  - kubernetes
+
+maintainers:
+  - name: Platform Team
+    email: platform@finfis.com
+
+annotations:
+  category: Networking
+  licenses: Apache-2.0

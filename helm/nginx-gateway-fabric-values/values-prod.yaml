@@ -1,0 +1,116 @@
+# Custom values for official NGINX Gateway Fabric Helm chart
+# Repository: https://github.com/nginxinc/nginx-gateway-fabric/tree/main/deploy/helm-chart
+# Chart: oci://ghcr.io/nginxinc/charts/nginx-gateway-fabric
+
+# This file contains only your customizations
+# All other values use chart defaults
+
+# Replica count for high availability
+nginx-gateway:
+  replicaCount: 3
+  
+  # Service configuration - NodePort for TargetGroupBinding
+  service:
+    type: NodePort
+    # Specify NodePorts to ensure consistency
+    ports:
+      http: 31080
+      https: 31443
+    
+    # IPv6 dual-stack configuration
+    ipFamilyPolicy: PreferDualStack
+    ipFamilies:
+    - IPv6
+    - IPv4
+  
+  # Resource limits for production
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+  
+  # Pod anti-affinity for HA
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: nginx-gateway
+          topologyKey: kubernetes.io/hostname
+      - weight: 50
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: nginx-gateway
+          topologyKey: topology.kubernetes.io/zone
+
+# NGINX proxy configuration
+nginx:
+  replicaCount: 3
+  
+  # Service type (matches gateway service)
+  service:
+    type: NodePort
+  
+  # Resource limits
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+    requests:
+      cpu: 1000m
+      memory: 1Gi
+  
+  # Custom NGINX configuration for large headers
+  config:
+    entries:
+      # Client header buffer configuration
+      http-snippets: |
+        client_header_buffer_size 4k;
+        large_client_header_buffers 8 128k;
+        client_max_body_size 50m;
+      
+      # Server snippets for backend
+      server-snippets: |
+        proxy_buffer_size 128k;
+        proxy_buffers 8 128k;
+        proxy_busy_buffers_size 256k;
+
+# OpenTelemetry configuration
+telemetry:
+  exporter:
+    endpoint: grafana-cloud-grafana-agent.monitoring.svc.cluster.local:4317
+  
+  # Sampling rate (100% for testing, reduce in production)
+  samplingRate: 10  # 10% in production
+
+# Monitoring
+metrics:
+  enabled: true
+  port: 9113
+  
+  # Prometheus ServiceMonitor
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+
+# Security
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 101
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+    - ALL
+    add:
+    - NET_BIND_SERVICE
+
+# Pod Disruption Budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2

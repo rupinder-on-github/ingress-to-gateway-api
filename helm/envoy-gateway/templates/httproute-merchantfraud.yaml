@@ -1,0 +1,126 @@
+{{- if .Values.applications.merchantfraud.enabled }}
+---
+# HTTPRoute for Merchant Fraud Services using Envoy Gateway
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: merchantfraud-envoy
+  namespace: {{ .Values.applications.merchantfraud.namespace }}
+  labels:
+    {{- include "envoy-gateway.labels" . | nindent 4 }}
+    app: merchantfraud
+    gateway: envoy
+  annotations:
+    {{- with .Values.commonAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  parentRefs:
+  - name: {{ include "envoy-gateway.gatewayName" . }}
+    namespace: {{ .Release.Namespace }}
+    sectionName: https
+  
+  hostnames:
+  - {{ .Values.applications.merchantfraud.hostname | quote }}
+  
+  rules:
+  {{- range .Values.applications.merchantfraud.services }}
+  {{- $service := . }}
+  {{- range .paths }}
+  # Service: {{ $service.name }}
+  # Path: {{ .path }}
+  
+  {{- if $service.cors.enabled }}
+  # CORS Preflight handling for OPTIONS requests
+  - matches:
+    - path:
+        type: {{ .pathType }}
+        value: {{ .path }}
+      method: OPTIONS
+    filters:
+    - type: ResponseHeaderModifier
+      responseHeaderModifier:
+        add:
+        - name: Access-Control-Allow-Origin
+          value: {{ $service.cors.allowOrigin | quote }}
+        - name: Access-Control-Allow-Methods
+          value: {{ $service.cors.allowMethods | quote }}
+        - name: Access-Control-Allow-Headers
+          value: {{ $service.cors.allowHeaders | quote }}
+        - name: Access-Control-Max-Age
+          value: {{ $service.cors.maxAge | quote }}
+        - name: Content-Length
+          value: "0"
+    backendRefs:
+    - name: {{ $service.name }}
+      port: {{ $service.port }}
+      weight: 1
+  {{- end }}
+  
+  # Actual service routing with CORS headers
+  - matches:
+    - path:
+        type: {{ .pathType }}
+        value: {{ .path }}
+    {{- if $service.cors.enabled }}
+    filters:
+    - type: ResponseHeaderModifier
+      responseHeaderModifier:
+        add:
+        - name: Access-Control-Allow-Origin
+          value: {{ $service.cors.allowOrigin | quote }}
+        {{- if ne $service.cors.allowOrigin "*" }}
+        - name: Vary
+          value: "Origin"
+        {{- end }}
+    {{- end }}
+    backendRefs:
+    - name: {{ $service.name }}
+      port: {{ $service.port }}
+      weight: 100
+  
+  {{- end }}
+  {{- end }}
+
+{{- range .Values.applications.merchantfraud.services }}
+{{- if .cors.enabled }}
+---
+# SecurityPolicy for CORS (Envoy-specific alternative)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: {{ .name }}-cors-policy
+  namespace: {{ $.Values.applications.merchantfraud.namespace }}
+  labels:
+    {{- include "envoy-gateway.labels" $ | nindent 4 }}
+spec:
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    name: merchantfraud-envoy
+  
+  cors:
+    allowOrigins:
+    {{- if eq .cors.allowOrigin "*" }}
+    - type: Wildcard
+      value: "*"
+    {{- else }}
+    - type: Exact
+      value: {{ .cors.allowOrigin | quote }}
+    {{- end }}
+    allowMethods:
+    {{- $methods := splitList ", " .cors.allowMethods }}
+    {{- range $methods }}
+    - {{ . }}
+    {{- end }}
+    allowHeaders:
+    {{- $headers := splitList ", " .cors.allowHeaders }}
+    {{- range $headers }}
+    - {{ . }}
+    {{- end }}
+    exposeHeaders:
+    - "*"
+    maxAge: {{ .cors.maxAge }}
+{{- end }}
+{{- end }}
+{{- end }}

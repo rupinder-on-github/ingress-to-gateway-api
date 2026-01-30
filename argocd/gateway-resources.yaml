@@ -1,0 +1,173 @@
+# ArgoCD Application for Gateway API Resources
+# This includes Gateway, HTTPRoute, and Policy resources
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gateway-api-resources
+  namespace: argocd
+  labels:
+    app: gateway-api
+    tier: infrastructure
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  
+  source:
+    repoURL: https://github.com/your-org/gateWayAPI.git
+    targetRevision: main
+    path: helm/nginx-gateway-fabric
+    
+    helm:
+      releaseName: gateway-api-resources
+      
+      # Environment-specific values
+      valueFiles:
+      - values.yaml
+      - values-prod.yaml
+      
+      # Parameters for migration mode
+      parameters:
+      - name: migration.parallelMode
+        value: "true"
+      - name: migration.mode
+        value: "validate"
+      - name: global.environment
+        value: "prod"
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  
+  syncPolicy:
+    automated:
+      prune: false  # Manual pruning during migration
+      selfHeal: true
+      allowEmpty: false
+    
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    - ApplyOutOfSyncOnly=true
+    
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  # Sync waves for ordered deployment
+  syncWaves:
+  - name: crds
+    order: 0
+  - name: gateway-class
+    order: 1
+  - name: gateway
+    order: 2
+  - name: policies
+    order: 3
+  - name: routes
+    order: 4
+  
+  # Health assessment
+  health:
+    ignoreDifferences:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      jsonPointers:
+      - /status
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jsonPointers:
+      - /status
+  
+  revisionHistoryLimit: 10
+---
+# ArgoCD Application for Dashboard HTTPRoute
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dashboard-gateway-route
+  namespace: argocd
+  labels:
+    app: kubernetes-dashboard
+    tier: application
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  
+  source:
+    repoURL: https://github.com/your-org/gateWayAPI.git
+    targetRevision: main
+    path: helm/nginx-gateway-fabric
+    
+    helm:
+      releaseName: dashboard-gateway-route
+      valueFiles:
+      - values.yaml
+      - values-prod.yaml
+      
+      parameters:
+      - name: applications.dashboard.enabled
+        value: "true"
+      - name: applications.merchantfraud.enabled
+        value: "false"
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dashboard
+  
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+---
+# ArgoCD Application for Merchant Fraud HTTPRoutes
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: merchantfraud-gateway-routes
+  namespace: argocd
+  labels:
+    app: merchantfraud
+    tier: application
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  
+  source:
+    repoURL: https://github.com/your-org/gateWayAPI.git
+    targetRevision: main
+    path: helm/nginx-gateway-fabric
+    
+    helm:
+      releaseName: merchantfraud-gateway-routes
+      valueFiles:
+      - values.yaml
+      - values-prod.yaml
+      
+      parameters:
+      - name: applications.dashboard.enabled
+        value: "false"
+      - name: applications.merchantfraud.enabled
+        value: "true"
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: featurespace-micro
+  
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true

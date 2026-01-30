@@ -1,0 +1,106 @@
+{{- if .Values.applications.dashboard.enabled }}
+---
+# HTTPRoute for Kubernetes Dashboard
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: dashboard{{ if .Values.migration.parallelMode }}{{ .Values.migration.resourceSuffix }}{{ end }}
+  namespace: {{ .Values.applications.dashboard.namespace }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+    app: kubernetes-dashboard
+  annotations:
+    {{- with .Values.commonAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  parentRefs:
+  - name: {{ include "nginx-gateway-fabric.gatewayName" . }}
+    namespace: {{ .Release.Namespace }}
+    sectionName: https
+  
+  hostnames:
+  - {{ .Values.applications.dashboard.hostname | quote }}
+  
+  rules:
+  # Rule 1: Redirect /dashboard to /dashboard/ (exact match)
+  - matches:
+    - path:
+        type: Exact
+        value: /dashboard
+    filters:
+    - type: RequestRedirect
+      requestRedirect:
+        path:
+          type: ReplaceFullPath
+          replaceFullPath: /dashboard/
+        statusCode: 301
+  
+  # Rule 2: Forward /dashboard/* to backend with path rewrite
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /dashboard/
+    filters:
+    # Rewrite /dashboard/* to /*
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /
+    backendRefs:
+    - name: {{ .Values.applications.dashboard.service.name }}
+      port: {{ .Values.applications.dashboard.service.port }}
+      weight: 100
+
+{{- if .Values.applications.dashboard.backendTLS.enabled }}
+---
+# BackendTLSPolicy for HTTPS backend communication
+apiVersion: gateway.networking.k8s.io/v1alpha3
+kind: BackendTLSPolicy
+metadata:
+  name: dashboard-backend-tls{{ if .Values.migration.parallelMode }}{{ .Values.migration.resourceSuffix }}{{ end }}
+  namespace: {{ .Values.applications.dashboard.namespace }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+  - group: ""
+    kind: Service
+    name: {{ .Values.applications.dashboard.service.name }}
+  
+  validation:
+    wellKnownCACertificates: System
+    {{- if not .Values.applications.dashboard.backendTLS.verify }}
+    # Skip verification for self-signed certificates
+    # Note: This may require implementation-specific configuration
+    {{- end }}
+    hostname: {{ .Values.applications.dashboard.service.name }}.{{ .Values.applications.dashboard.namespace }}.svc.cluster.local
+{{- end }}
+
+{{- if .Values.applications.dashboard.tls.passthrough }}
+---
+# TLSRoute for SSL Passthrough (alternative to HTTPRoute)
+# Use this if you need true SSL passthrough
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: dashboard-tls{{ if .Values.migration.parallelMode }}{{ .Values.migration.resourceSuffix }}{{ end }}
+  namespace: {{ .Values.applications.dashboard.namespace }}
+  labels:
+    {{- include "nginx-gateway-fabric.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+  - name: {{ include "nginx-gateway-fabric.gatewayName" . }}
+    namespace: {{ .Release.Namespace }}
+    sectionName: https
+  
+  hostnames:
+  - {{ .Values.applications.dashboard.hostname | quote }}
+  
+  rules:
+  - backendRefs:
+    - name: {{ .Values.applications.dashboard.service.name }}
+      port: {{ .Values.applications.dashboard.service.port }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,50 @@
+# ArgoCD Application for application routes (Gateway, HTTPRoutes)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: application-routes
+  namespace: argocd
+  labels:
+    app: application-routes
+    tier: application
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"  # Deploy after NGINX Gateway Fabric
+spec:
+  project: default
+  
+  source:
+    repoURL: https://github.com/your-org/gateWayAPI.git
+    targetRevision: main
+    path: helm/application-routes
+    
+    helm:
+      releaseName: application-routes
+      valueFiles:
+      - values.yaml
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default  # Gateway will be created here
+  
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  ignoreDifferences:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    jsonPointers:
+    - /status
+  - group: gateway.networking.k8s.io
+    kind: HTTPRoute
+    jsonPointers:
+    - /status

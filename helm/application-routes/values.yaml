@@ -1,0 +1,55 @@
+# Values for application routes
+# These are your application-specific configurations
+
+global:
+  # Gateway configuration
+  gateway:
+    name: nginx-gateway
+    namespace: nginx-gateway
+    className: nginx
+
+# TLS configuration
+tls:
+  # Default wildcard certificate
+  certificateSecret: wildcard-tls-cert
+  certificateNamespace: default
+
+# Kubernetes Dashboard
+dashboard:
+  enabled: true
+  namespace: dashboard
+  hostname: dashboard.finfis.com
+  
+  service:
+    name: k8s-dashboard-kubernetes-dashboard-wpq
+    port: 443
+  
+  # Backend uses HTTPS
+  backendTLS:
+    enabled: true
+    skipVerify: true  # Self-signed certificate
+
+# Merchant Fraud Services
+merchantfraud:
+  enabled: true
+  namespace: featurespace-micro
+  hostname: merchantfraud-fesp-uk.finfis.com
+  
+  # CORS origin
+  corsOrigin: https://merchantfraud-fesp-uk.finfis.com
+  
+  services:
+    - name: merchantfraud-boarding-service
+      port: 8080
+      path: /api/boarding
+      cors: true
+    
+    - name: merchantfraud-enrollment-portal
+      port: 8080
+      path: /enrollment
+      cors: true
+    
+    - name: merchantfraud-ravelin-apikey-mgmt-service
+      port: 8080
+      path: /api/apikey
+      cors: true

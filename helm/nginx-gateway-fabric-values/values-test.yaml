@@ -1,0 +1,41 @@
+# Test environment values for official NGINX Gateway Fabric chart
+
+nginx-gateway:
+  replicaCount: 1  # Lower for test
+  
+  service:
+    type: NodePort
+    ports:
+      http: 32080  # Different ports for test
+      https: 32443
+    
+    ipFamilyPolicy: PreferDualStack
+    ipFamilies:
+    - IPv6
+    - IPv4
+  
+  resources:
+    limits:
+      cpu: 500m
+      memory: 512Mi
+    requests:
+      cpu: 250m
+      memory: 256Mi
+
+nginx:
+  replicaCount: 1
+  
+  resources:
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+
+# Higher sampling rate for testing
+telemetry:
+  samplingRate: 100  # 100% sampling in test
+
+podDisruptionBudget:
+  enabled: false  # Not needed in test

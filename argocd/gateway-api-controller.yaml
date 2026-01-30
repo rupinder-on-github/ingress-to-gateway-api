@@ -1,0 +1,133 @@
+# ArgoCD Application for NGINX Gateway Fabric Controller
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: nginx-gateway-fabric-controller
+  namespace: argocd
+  labels:
+    app: nginx-gateway-fabric
+    tier: infrastructure
+  annotations:
+    argocd.argoproj.io/manifest-generate-paths: .
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  
+  source:
+    # Using OCI registry for NGINX Gateway Fabric Helm chart
+    repoURL: oci://ghcr.io/nginxinc/charts
+    chart: nginx-gateway-fabric
+    targetRevision: 1.5.0
+    
+    helm:
+      releaseName: nginx-gateway-fabric
+      
+      # Use values from Git repository
+      valueFiles:
+      - values.yaml
+      
+      # Override values
+      values: |
+        nginxGateway:
+          image:
+            repository: ghcr.io/nginxinc/nginx-gateway-fabric
+            tag: 1.5.0
+            pullPolicy: IfNotPresent
+          
+          replicaCount: 2
+          
+          service:
+            type: LoadBalancer
+            annotations:
+              service.beta.kubernetes.io/aws-load-balancer-type: "external"
+              service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
+              service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+              service.beta.kubernetes.io/aws-load-balancer-ip-address-type: "dualstack"
+              service.beta.kubernetes.io/aws-load-balancer-backend-protocol: "tcp"
+              service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+              service.beta.kubernetes.io/aws-load-balancer-target-group-attributes: "deregistration_delay.timeout_seconds=30,preserve_client_ip.enabled=true"
+            
+            # IPv6 configuration
+            ipFamilies:
+            - IPv6
+            - IPv4
+            ipFamilyPolicy: PreferDualStack
+          
+          resources:
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+            requests:
+              cpu: 500m
+              memory: 512Mi
+          
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: nginx-gateway-fabric
+                  topologyKey: kubernetes.io/hostname
+        
+        nginxProxy:
+          image:
+            repository: ghcr.io/nginxinc/nginx-gateway-fabric/nginx
+            tag: 1.5.0
+          
+          resources:
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+            requests:
+              cpu: 1000m
+              memory: 1Gi
+  
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: nginx-gateway
+  
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+  
+  # Health assessment
+  health:
+    ignoreDifferences:
+    - group: ""
+      kind: Service
+      jsonPointers:
+      - /spec/clusterIP
+      - /spec/clusterIPs
+      - /status/loadBalancer
+  
+  # Ignore differences for dynamic fields
+  ignoreDifferences:
+  - group: ""
+    kind: Service
+    jsonPointers:
+    - /spec/clusterIP
+    - /spec/clusterIPs
+  - group: apps
+    kind: Deployment
+    jsonPointers:
+    - /spec/replicas
+  
+  # Notification configuration
+  revisionHistoryLimit: 10

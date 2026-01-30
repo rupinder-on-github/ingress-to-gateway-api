@@ -1,0 +1,81 @@
+{{- if .Values.applications.dashboard.enabled }}
+---
+# HTTPRoute for Kubernetes Dashboard using Envoy Gateway
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: dashboard-envoy
+  namespace: {{ .Values.applications.dashboard.namespace }}
+  labels:
+    {{- include "envoy-gateway.labels" . | nindent 4 }}
+    app: kubernetes-dashboard
+    gateway: envoy
+  annotations:
+    {{- with .Values.commonAnnotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  parentRefs:
+  - name: {{ include "envoy-gateway.gatewayName" . }}
+    namespace: {{ .Release.Namespace }}
+    sectionName: https
+  
+  hostnames:
+  - {{ .Values.applications.dashboard.hostname | quote }}
+  
+  rules:
+  # Rule 1: Redirect /dashboard to /dashboard/ (exact match)
+  - matches:
+    - path:
+        type: Exact
+        value: /dashboard
+    filters:
+    - type: RequestRedirect
+      requestRedirect:
+        path:
+          type: ReplaceFullPath
+          replaceFullPath: /dashboard/
+        statusCode: 301
+  
+  # Rule 2: Forward /dashboard/* to backend with path rewrite
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /dashboard/
+    filters:
+    # Rewrite /dashboard/* to /*
+    - type: URLRewrite
+      urlRewrite:
+        path:
+          type: ReplacePrefixMatch
+          replacePrefixMatch: /
+    backendRefs:
+    - name: {{ .Values.applications.dashboard.service.name }}
+      port: {{ .Values.applications.dashboard.service.port }}
+      weight: 100
+
+{{- if .Values.applications.dashboard.backendTLS.enabled }}
+---
+# BackendTLSPolicy for HTTPS backend communication
+apiVersion: gateway.networking.k8s.io/v1alpha3
+kind: BackendTLSPolicy
+metadata:
+  name: dashboard-backend-tls-envoy
+  namespace: {{ .Values.applications.dashboard.namespace }}
+  labels:
+    {{- include "envoy-gateway.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+  - group: ""
+    kind: Service
+    name: {{ .Values.applications.dashboard.service.name }}
+  
+  validation:
+    wellKnownCACertificates: System
+    {{- if not .Values.applications.dashboard.backendTLS.verify }}
+    # Note: Envoy requires valid certificates by default
+    # For self-signed certificates, you may need to provide custom CA
+    {{- end }}
+    hostname: {{ .Values.applications.dashboard.service.name }}.{{ .Values.applications.dashboard.namespace }}.svc.cluster.local
+{{- end }}
+{{- end }}
